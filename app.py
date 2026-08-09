@@ -1,3 +1,4 @@
+import perseus_predictor as pp
 import streamlit as st
 import pandas as pd
 import numpy as np
@@ -449,6 +450,49 @@ def generate_product_recommendations(user_data, cgm_row=None):
     
     return products
 
+# 在报告显示区域，添加预测结果
+if st.session_state.get('prediction_result'):
+    pred = st.session_state.prediction_result
+    st.markdown('<div class="section-header">📈 3个月血糖预测</div>', unsafe_allow_html=True)
+    
+    col1, col2, col3 = st.columns(3)
+    with col1:
+        st.metric("预测平均血糖", f"{pred['summary']['mean']:.1f} mg/dL")
+    with col2:
+        st.metric("风险等级", pred['risk_level'].upper())
+    with col3:
+        st.metric("趋势", pred['summary']['trend'])
+    
+    # 显示预测图表
+    import plotly.graph_objects as go
+    fig = go.Figure()
+    fig.add_trace(go.Scatter(
+        y=pred['prediction'],
+        mode='lines',
+        name='预测值',
+        line=dict(color='blue')
+    ))
+    fig.add_trace(go.Scatter(
+        y=pred['upper_bound'],
+        mode='lines',
+        name='上限',
+        line=dict(color='gray', dash='dash')
+    ))
+    fig.add_trace(go.Scatter(
+        y=pred['lower_bound'],
+        mode='lines',
+        name='下限',
+        line=dict(color='gray', dash='dash'),
+        fill='tonexty'
+    ))
+    fig.update_layout(
+        title='未来90天血糖预测',
+        xaxis_title='天数',
+        yaxis_title='血糖 (mg/dL)',
+        height=400
+    )
+    st.plotly_chart(fig, use_container_width=True)
+
 # ============ PDF生成 ============
 def create_detailed_pdf(user_data, cgm_row, exercise_prescription, nutrition_prescription, products):
     """生成详细PDF报告"""
@@ -683,7 +727,22 @@ with col_right:
             st.info("📊 使用示例CGM数据")
         else:
             st.info("📋 未加载CGM数据，将基于您的个人信息生成报告")
-        
+        # 在加载 CGM 数据后，添加预测逻辑
+if cgm_row is not None:
+    try:
+        # 获取完整的 CGM 时间序列（假设 CSV 中有 'glucose' 列）
+        if uploaded_file is not None:
+            df_full = pd.read_csv(uploaded_file)
+            if 'glucose' in df_full.columns:
+                cgm_series = df_full['glucose'].values
+                if len(cgm_series) >= 30:
+                    predictor = pp.PERSEUSPredictor()
+                    predictor.train(cgm_data=cgm_series)
+                    prediction_result = predictor.predict_3months()
+                    st.session_state.prediction_result = prediction_result
+                    st.success("✅ 3个月血糖预测完成！")
+    except Exception as e:
+        st.warning(f"预测功能暂不可用: {str(e)}")
         st.session_state.report_generated = True
         st.session_state.cgm_row = cgm_row
         st.rerun()
