@@ -689,6 +689,90 @@ with col_right:
         st.rerun()
 
 # 显示报告
+# ==================== 🏃 体质测定模块（新增） ====================
+st.markdown("---")
+st.markdown('<div class="section-header">🏃 国民体质测定（成年人20-59岁）</div>', unsafe_allow_html=True)
+
+with st.expander("📋 填写体质测试数据，评估您的体质等级（可选）", expanded=False):
+    st.info("💡 根据《国民体质测定标准》（2023年版），综合评估您的体质水平")
+    st.caption("📌 评估结果仅供参考，不作为医疗诊断依据")
+    
+    col1, col2, col3 = st.columns(3)
+    with col1:
+        test_gender = st.selectbox("性别", ["男", "女"], key="phy_gender")
+        test_age = st.number_input("年龄（20-59岁）", min_value=20, max_value=59, value=30, key="phy_age")
+        test_height = st.number_input("身高（cm）", min_value=100, max_value=250, value=170, key="phy_height")
+        test_weight = st.number_input("体重（kg）", min_value=30, max_value=200, value=70, key="phy_weight")
+    
+    with col2:
+        test_body_fat = st.number_input("体脂率（%，可选）", min_value=5.0, max_value=50.0, value=None, step=0.5, key="phy_fat")
+        test_grip = st.number_input("握力（kg，可选）", min_value=0.0, max_value=100.0, value=None, step=0.5, key="phy_grip")
+    
+    with col3:
+        st.markdown("**📋 测试说明**")
+        st.caption("• 体脂率、握力为可选项目")
+        st.caption("• 填写越多，评估越准确")
+        st.caption("• 可配合CGM数据获得更全面的健康画像")
+    
+    if st.button("🏃 开始体质评估", key="physique_btn"):
+        if test_age < 20 or test_age > 59:
+            st.warning("⚠️ 当前版本仅支持20-59岁成年人")
+        else:
+            # 调用体质评估模块
+            result = ps.evaluate_physique(
+                gender=test_gender,
+                age=test_age,
+                height=test_height,
+                weight=test_weight,
+                body_fat=test_body_fat if test_body_fat else None,
+                grip=test_grip if test_grip else None
+            )
+            
+            # 显示结果
+            st.markdown("---")
+            st.subheader("📊 体质评估结果")
+            
+            col_a, col_b, col_c = st.columns(3)
+            with col_a:
+                st.metric("BMI", f"{result['bmi']:.1f}", delta=f"{result['bmi_score']}分")
+            with col_b:
+                if result['body_fat_score'] is not None:
+                    st.metric("体脂率", f"{test_body_fat}%", delta=f"{result['body_fat_score']}分")
+                else:
+                    st.info("体脂率：未填写")
+            with col_c:
+                if result['grip_score'] is not None:
+                    st.metric("握力", f"{test_grip}kg", delta=f"{result['grip_score']}分")
+                else:
+                    st.info("握力：未填写")
+            
+            if result['total_score'] is not None:
+                st.success(f"🏆 综合得分：**{result['total_score']:.1f} 分**")
+                
+                # 评级展示
+                rating = result['rating']
+                rating_emoji = {
+                    "一级（优秀）": "🟢",
+                    "二级（良好）": "🔵",
+                    "三级（合格）": "🟡",
+                    "四级（不合格）": "🔴"
+                }
+                st.markdown(f"### {rating_emoji.get(rating, '')} {rating}")
+                
+                # 评级建议
+                if "优秀" in rating:
+                    st.success("🎉 优秀！继续保持良好的运动和生活习惯！")
+                elif "良好" in rating:
+                    st.info("👍 良好！针对较弱指标加强锻炼，争取达到优秀！")
+                elif "合格" in rating:
+                    st.warning("💪 合格！建议增加运动频率，改善饮食结构。")
+                else:
+                    st.error("⚠️ 需要改善！建议咨询专业教练或医生，制定针对性训练计划。")
+            else:
+                st.warning("⚠️ 数据不足，请至少填写身高和体重")
+# ==================== 体质测定模块结束 ====================
+
+# ==================== 显示健康报告 ====================
 if st.session_state.get('report_generated', False):
     user_data = st.session_state.user_data
     cgm_row = st.session_state.get('cgm_row')
@@ -828,3 +912,4 @@ else:
 
 st.markdown("---")
 st.markdown("*🏥 PERSEUS系统 v2.0 | 个性化健康管理*")
+             
