@@ -689,34 +689,71 @@ with col_right:
         st.rerun()
 
 # 显示报告
-# ==================== 🏃 体质测定模块（新增） ====================
+
+# ==================== 🏃 体质测定模块（全年龄段） ====================
 st.markdown("---")
-st.markdown('<div class="section-header">🏃 国民体质测定（成年人20-59岁）</div>', unsafe_allow_html=True)
+st.markdown('<div class="section-header">🏃 国民体质测定（全年龄段）</div>', unsafe_allow_html=True)
 
 with st.expander("📋 填写体质测试数据，评估您的体质等级（可选）", expanded=False):
-    st.info("💡 根据《国民体质测定标准》（2023年版），综合评估您的体质水平")
+    st.info("💡 根据《国民体质测定标准》（2023年版），覆盖幼儿（3-6岁）、成年人（20-59岁）、老年人（60-79岁）")
     st.caption("📌 评估结果仅供参考，不作为医疗诊断依据")
+    
+    # 年龄段选择
+    age_category = st.radio(
+        "选择年龄段",
+        ["成年人（20-59岁）", "老年人（60-79岁）", "幼儿（3-6岁）"],
+        horizontal=True,
+        key="phy_category"
+    )
     
     col1, col2, col3 = st.columns(3)
     with col1:
         test_gender = st.selectbox("性别", ["男", "女"], key="phy_gender")
-        test_age = st.number_input("年龄（20-59岁）", min_value=20, max_value=59, value=30, key="phy_age")
-        test_height = st.number_input("身高（cm）", min_value=100, max_value=250, value=170, key="phy_height")
-        test_weight = st.number_input("体重（kg）", min_value=30, max_value=200, value=70, key="phy_weight")
+        
+        # 根据年龄段设置年龄范围
+        if age_category == "成年人（20-59岁）":
+            test_age = st.number_input("年龄", min_value=20, max_value=59, value=30, key="phy_age")
+            category_key = 'adult'
+        elif age_category == "老年人（60-79岁）":
+            test_age = st.number_input("年龄", min_value=60, max_value=79, value=65, key="phy_age")
+            category_key = 'elderly'
+        else:  # 幼儿
+            test_age = st.number_input("年龄（3-6岁）", min_value=3, max_value=6, value=5, key="phy_age")
+            category_key = 'children'
+        
+        test_height = st.number_input("身高（cm）", min_value=50, max_value=250, value=170, key="phy_height")
+        test_weight = st.number_input("体重（kg）", min_value=10, max_value=200, value=70, key="phy_weight")
     
     with col2:
-        test_body_fat = st.number_input("体脂率（%，可选）", min_value=5.0, max_value=50.0, value=None, step=0.5, key="phy_fat")
+        if category_key != 'children':
+            test_body_fat = st.number_input("体脂率（%，可选）", min_value=5.0, max_value=50.0, value=None, step=0.5, key="phy_fat")
+        else:
+            test_body_fat = None
+            st.info("👶 幼儿暂不需要填写体脂率")
+        
         test_grip = st.number_input("握力（kg，可选）", min_value=0.0, max_value=100.0, value=None, step=0.5, key="phy_grip")
     
     with col3:
         st.markdown("**📋 测试说明**")
-        st.caption("• 体脂率、握力为可选项目")
+        if category_key == 'adult':
+            st.caption("• 成年人（20-59岁）")
+            st.caption("• 体脂率、握力为可选项目")
+        elif category_key == 'elderly':
+            st.caption("• 老年人（60-79岁）")
+            st.caption("• 体脂率、握力为可选项目")
+        else:
+            st.caption("• 幼儿（3-6岁）")
+            st.caption("• 握力为可选项目")
         st.caption("• 填写越多，评估越准确")
-        st.caption("• 可配合CGM数据获得更全面的健康画像")
     
     if st.button("🏃 开始体质评估", key="physique_btn"):
-        if test_age < 20 or test_age > 59:
-            st.warning("⚠️ 当前版本仅支持20-59岁成年人")
+        # 年龄范围验证
+        if category_key == 'adult' and (test_age < 20 or test_age > 59):
+            st.warning("⚠️ 成年人年龄范围为20-59岁")
+        elif category_key == 'elderly' and (test_age < 60 or test_age > 79):
+            st.warning("⚠️ 老年人年龄范围为60-79岁")
+        elif category_key == 'children' and (test_age < 3 or test_age > 6):
+            st.warning("⚠️ 幼儿年龄范围为3-6岁")
         else:
             # 调用体质评估模块
             result = ps.evaluate_physique(
@@ -725,16 +762,25 @@ with st.expander("📋 填写体质测试数据，评估您的体质等级（可
                 height=test_height,
                 weight=test_weight,
                 body_fat=test_body_fat if test_body_fat else None,
-                grip=test_grip if test_grip else None
+                grip=test_grip if test_grip else None,
+                category=category_key
             )
             
             # 显示结果
             st.markdown("---")
             st.subheader("📊 体质评估结果")
             
+            # 显示年龄段
+            category_names = {
+                'adult': '成年人（20-59岁）',
+                'elderly': '老年人（60-79岁）',
+                'children': '幼儿（3-6岁）'
+            }
+            st.caption(f"📌 评估标准：{category_names.get(category_key, '')}")
+            
             col_a, col_b, col_c = st.columns(3)
             with col_a:
-                st.metric("BMI", f"{result['bmi']:.1f}", delta=f"{result['bmi_score']}分")
+                st.metric("BMI", f"{result['bmi']:.1f}", delta=f"{result['bmi_score']}分" if result['bmi_score'] else None)
             with col_b:
                 if result['body_fat_score'] is not None:
                     st.metric("体脂率", f"{test_body_fat}%", delta=f"{result['body_fat_score']}分")
@@ -749,7 +795,6 @@ with st.expander("📋 填写体质测试数据，评估您的体质等级（可
             if result['total_score'] is not None:
                 st.success(f"🏆 综合得分：**{result['total_score']:.1f} 分**")
                 
-                # 评级展示
                 rating = result['rating']
                 rating_emoji = {
                     "一级（优秀）": "🟢",
@@ -759,7 +804,6 @@ with st.expander("📋 填写体质测试数据，评估您的体质等级（可
                 }
                 st.markdown(f"### {rating_emoji.get(rating, '')} {rating}")
                 
-                # 评级建议
                 if "优秀" in rating:
                     st.success("🎉 优秀！继续保持良好的运动和生活习惯！")
                 elif "良好" in rating:
@@ -770,146 +814,4 @@ with st.expander("📋 填写体质测试数据，评估您的体质等级（可
                     st.error("⚠️ 需要改善！建议咨询专业教练或医生，制定针对性训练计划。")
             else:
                 st.warning("⚠️ 数据不足，请至少填写身高和体重")
-# ==================== 体质测定模块结束 ====================
-
-# ==================== 显示健康报告 ====================
-if st.session_state.get('report_generated', False):
-    user_data = st.session_state.user_data
-    cgm_row = st.session_state.get('cgm_row')
-    
-    # 生成处方
-    exercise_prescription = generate_exercise_prescription(user_data, cgm_row)
-    nutrition_prescription = generate_nutrition_prescription(user_data, cgm_row)
-    products = generate_product_recommendations(user_data, cgm_row)
-    
-    st.markdown("---")
-    st.markdown('<h2 style="color:#1f77b4;">📋 个性化健康报告</h2>', unsafe_allow_html=True)
-    
-    # 用户信息摘要
-    col1, col2, col3, col4 = st.columns(4)
-    with col1:
-        st.metric("姓名", user_data.get('name', '未填写'))
-    with col2:
-        st.metric("年龄", f"{user_data.get('age', '')} 岁")
-    with col3:
-        st.metric("身高/体重", f"{user_data.get('height', '')}/{user_data.get('weight', '')} cm/kg")
-    with col4:
-        if user_data.get('height') and user_data.get('weight'):
-            height_m = float(user_data['height']) / 100
-            weight = float(user_data['weight'])
-            bmi = weight / (height_m ** 2)
-            st.metric("BMI", f"{bmi:.1f}")
-    
-    # 血糖数据
-    if cgm_row is not None:
-        st.markdown('<div class="section-header">📊 血糖数据</div>', unsafe_allow_html=True)
-        col1, col2, col3, col4 = st.columns(4)
-        with col1:
-            st.metric("TIR", f"{cgm_row['cgm_TIR']:.1f}%")
-        with col2:
-            st.metric("平均血糖", f"{cgm_row['cgm_mean']:.1f} mg/dL")
-        with col3:
-            st.metric("低血糖时间", f"{cgm_row['cgm_hypo_time']:.1f}%")
-        with col4:
-            st.metric("血糖波动", f"{cgm_row['cgm_std']:.1f}")
-    
-    # 运动处方
-    st.markdown('<div class="section-header">🏃 运动处方</div>', unsafe_allow_html=True)
-    with st.expander("📋 查看详细运动处方（含每项运动的好处）", expanded=True):
-        st.write(f"**运动类型:** {', '.join(exercise_prescription['type'])}")
-        st.write(f"**频率:** {exercise_prescription['frequency']}")
-        st.write(f"**时长:** {exercise_prescription['duration']}")
-        st.write(f"**强度:** {exercise_prescription['intensity']}")
-        
-        st.write("**热身活动:**")
-        for item in exercise_prescription['warmup']:
-            st.write(f"• {item['name']} ({item['duration']}) - {item['benefit']}")
-        
-        st.write("**主要训练（含每项运动的好处）:**")
-        for item in exercise_prescription['main_exercises']:
-            st.success(f"🏋️ {item['name']}: {item['sets']}")
-            st.write(f"   ✓ {item['benefit']}")
-        
-        st.write("**放松活动:**")
-        for item in exercise_prescription['cooldown']:
-            st.write(f"• {item['name']} ({item['duration']}) - {item['benefit']}")
-        
-        st.write("**⚠️ 注意事项:**")
-        for item in exercise_prescription['precautions']:
-            st.warning(item)
-        
-        st.write("**📅 每周训练计划:**")
-        for item in exercise_prescription['weekly_schedule']:
-            st.write(f"• {item}")
-    
-    # 营养处方
-    st.markdown('<div class="section-header">🍽️ 营养处方</div>', unsafe_allow_html=True)
-    with st.expander("📋 查看详细营养处方（含早中晚吃什么、吃多少）", expanded=True):
-        st.write(f"**每日推荐热量:** {nutrition_prescription['daily_calories']} kcal")
-        st.write(f"**基础代谢率:** {nutrition_prescription['bmr']} kcal")
-        st.write(f"**每日总消耗:** {nutrition_prescription['tdee']} kcal")
-        
-        st.write("**宏量营养素:**")
-        st.write(f"• 碳水化合物: {nutrition_prescription['carbs']['grams']}g ({nutrition_prescription['carbs']['percentage']}%)")
-        st.write(f"• 蛋白质: {nutrition_prescription['protein']['grams']}g ({nutrition_prescription['protein']['percentage']}%)")
-        st.write(f"• 脂肪: {nutrition_prescription['fat']['grams']}g ({nutrition_prescription['fat']['percentage']}%)")
-        
-        st.write("**🍴 详细餐食计划:**")
-        for meal_name, meal_info in nutrition_prescription['meal_schedule'].items():
-            if meal_info.get('calories', 0) > 0:
-                st.write(f"**{meal_name}** (约{meal_info['calories']}kcal)")
-            else:
-                st.write(f"**{meal_name}**")
-            st.write(f"碳水: {meal_info['carbs']} | 蛋白质: {meal_info['protein']} | 脂肪: {meal_info['fat']}")
-            
-            if meal_info.get('options') and len(meal_info['options']) > 0:
-                st.write("**食物选择:**")
-                for opt in meal_info['options']:
-                    st.write(f"  • {opt['food']} {opt['amount']} ({opt['calories']}kcal) - {opt['note']}")
-            
-            if meal_info.get('sample_meals'):
-                st.write("**示例搭配:**")
-                for sample in meal_info['sample_meals']:
-                    st.write(f"  • {sample}")
-            st.write("---")
-        
-        st.info(f"**特别提示:** {nutrition_prescription['special_note']}")
-        st.info(f"**重点营养:** {nutrition_prescription['food_emphasis']}")
-    
-    # 产品推荐
-    st.markdown('<div class="section-header">🛒 产品推荐</div>', unsafe_allow_html=True)
-    with st.expander("📋 查看推荐产品", expanded=True):
-        cols = st.columns(2)
-        for i, product in enumerate(products):
-            with cols[i % 2]:
-                st.markdown(f"""
-                <div class="product-card">
-                    <h4>{product['priority']} {product['name']}</h4>
-                    <p>{product['description']}</p>
-                    <p><strong>使用建议:</strong> {product['usage']}</p>
-                </div>
-                """, unsafe_allow_html=True)
-    
-    # PDF导出
-    st.markdown("---")
-    if st.button("📥 导出PDF报告", type="primary"):
-        with st.spinner("生成PDF中..."):
-            try:
-                pdf_buffer = create_detailed_pdf(user_data, cgm_row, exercise_prescription, nutrition_prescription, products)
-                st.download_button(
-                    label="📄 下载PDF报告",
-                    data=pdf_buffer,
-                    file_name=f"PERSEUS_{user_data.get('name', 'user')}_{datetime.now().strftime('%Y%m%d_%H%M%S')}.pdf",
-                    mime="application/pdf",
-                    key="pdf_download"
-                )
-                st.success("✅ PDF生成成功！点击上方按钮下载")
-            except Exception as e:
-                st.error(f"❌ PDF生成失败: {str(e)}")
-
-else:
-    st.info("👆 请填写上方信息并点击「生成个性化报告」")
-
-st.markdown("---")
-st.markdown("*🏥 PERSEUS系统 v2.0 | 个性化健康管理*")
-             
+   
