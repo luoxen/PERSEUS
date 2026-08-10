@@ -1,4 +1,3 @@
-import perseus_predictor as pp
 import streamlit as st
 import pandas as pd
 import numpy as np
@@ -13,6 +12,9 @@ from reportlab.lib.units import inch, cm
 from reportlab.lib.enums import TA_CENTER, TA_LEFT
 from reportlab.pdfbase import pdfmetrics
 from reportlab.pdfbase.ttfonts import TTFont
+
+# 导入体质测定和预测模块
+import physique_standards as ps
 
 # 页面配置
 st.set_page_config(
@@ -40,6 +42,8 @@ if 'cgm_data' not in st.session_state:
     st.session_state.cgm_data = None
 if 'report_generated' not in st.session_state:
     st.session_state.report_generated = False
+if 'prediction_result' not in st.session_state:
+    st.session_state.prediction_result = None
 
 # 注册中文字体
 def register_chinese_fonts():
@@ -450,49 +454,6 @@ def generate_product_recommendations(user_data, cgm_row=None):
     
     return products
 
-# 在报告显示区域，添加预测结果
-if st.session_state.get('prediction_result'):
-    pred = st.session_state.prediction_result
-    st.markdown('<div class="section-header">📈 3个月血糖预测</div>', unsafe_allow_html=True)
-    
-    col1, col2, col3 = st.columns(3)
-    with col1:
-        st.metric("预测平均血糖", f"{pred['summary']['mean']:.1f} mg/dL")
-    with col2:
-        st.metric("风险等级", pred['risk_level'].upper())
-    with col3:
-        st.metric("趋势", pred['summary']['trend'])
-    
-    # 显示预测图表
-    import plotly.graph_objects as go
-    fig = go.Figure()
-    fig.add_trace(go.Scatter(
-        y=pred['prediction'],
-        mode='lines',
-        name='预测值',
-        line=dict(color='blue')
-    ))
-    fig.add_trace(go.Scatter(
-        y=pred['upper_bound'],
-        mode='lines',
-        name='上限',
-        line=dict(color='gray', dash='dash')
-    ))
-    fig.add_trace(go.Scatter(
-        y=pred['lower_bound'],
-        mode='lines',
-        name='下限',
-        line=dict(color='gray', dash='dash'),
-        fill='tonexty'
-    ))
-    fig.update_layout(
-        title='未来90天血糖预测',
-        xaxis_title='天数',
-        yaxis_title='血糖 (mg/dL)',
-        height=400
-    )
-    st.plotly_chart(fig, use_container_width=True)
-
 # ============ PDF生成 ============
 def create_detailed_pdf(user_data, cgm_row, exercise_prescription, nutrition_prescription, products):
     """生成详细PDF报告"""
@@ -727,27 +688,40 @@ with col_right:
             st.info("📊 使用示例CGM数据")
         else:
             st.info("📋 未加载CGM数据，将基于您的个人信息生成报告")
-        # 在加载 CGM 数据后，添加预测逻辑
-if cgm_row is not None:
-    try:
-        # 获取完整的 CGM 时间序列（假设 CSV 中有 'glucose' 列）
+        
+        # ==================== 🚀 新增：3个月血糖预测 ====================
+        # 如果上传了CGM文件且数据量足够，自动触发预测
         if uploaded_file is not None:
-            df_full = pd.read_csv(uploaded_file)
-            if 'glucose' in df_full.columns:
-                cgm_series = df_full['glucose'].values
-                if len(cgm_series) >= 30:
-                    predictor = pp.PERSEUSPredictor()
-                    predictor.train(cgm_data=cgm_series)
-                    prediction_result = predictor.predict_3months()
-                    st.session_state.prediction_result = prediction_result
-                    st.success("✅ 3个月血糖预测完成！")
-    except Exception as e:
-        st.warning(f"预测功能暂不可用: {str(e)}")
+            try:
+                # 读取完整的CGM时间序列
+                df_full = pd.read_csv(uploaded_file)
+                # 检查是否有血糖列
+                glucose_col = None
+                for col in ['glucose', 'glucose_value', 'sensor_glucose', 'bg', '血糖']:
+                    if col in df_full.columns:
+                        glucose_col = col
+                        break
+                
+                if glucose_col is not None:
+                    cgm_series = df_full[glucose_col].dropna().values
+                    if len(cgm_series) >= 30:
+                        import perseus_predictor as pp
+                        predictor = pp.PERSEUSPredictor()
+                        predictor.train(cgm_data=cgm_series)
+                        prediction_result = predictor.predict_3months()
+                        st.session_state.prediction_result = prediction_result
+                        st.success("✅ 3个月血糖预测已完成！")
+                    else:
+                        st.warning(f"⚠️ CGM数据不足30天（当前{len(cgm_series)}天），无法进行预测")
+                else:
+                    st.info("📋 未找到血糖数据列，跳过预测")
+            except Exception as e:
+                st.warning(f"⚠️ 预测功能暂不可用: {str(e)}")
+        # ==================== 预测模块结束 ====================
+        
         st.session_state.report_generated = True
         st.session_state.cgm_row = cgm_row
         st.rerun()
-
-# 显示报告
 
 # ==================== 🏃 体质测定模块（全年龄段） ====================
 st.markdown("---")
@@ -873,4 +847,218 @@ with st.expander("📋 填写体质测试数据，评估您的体质等级（可
                     st.error("⚠️ 需要改善！建议咨询专业教练或医生，制定针对性训练计划。")
             else:
                 st.warning("⚠️ 数据不足，请至少填写身高和体重")
-   
+
+# ==================== 显示健康报告 ====================
+if st.session_state.get('report_generated', False):
+    user_data = st.session_state.user_data
+    cgm_row = st.session_state.get('cgm_row')
+    
+    # 生成处方
+    exercise_prescription = generate_exercise_prescription(user_data, cgm_row)
+    nutrition_prescription = generate_nutrition_prescription(user_data, cgm_row)
+    products = generate_product_recommendations(user_data, cgm_row)
+    
+    st.markdown("---")
+    st.markdown('<h2 style="color:#1f77b4;">📋 个性化健康报告</h2>', unsafe_allow_html=True)
+    
+    # 用户信息摘要
+    col1, col2, col3, col4 = st.columns(4)
+    with col1:
+        st.metric("姓名", user_data.get('name', '未填写'))
+    with col2:
+        st.metric("年龄", f"{user_data.get('age', '')} 岁")
+    with col3:
+        st.metric("身高/体重", f"{user_data.get('height', '')}/{user_data.get('weight', '')} cm/kg")
+    with col4:
+        if user_data.get('height') and user_data.get('weight'):
+            height_m = float(user_data['height']) / 100
+            weight = float(user_data['weight'])
+            bmi = weight / (height_m ** 2)
+            st.metric("BMI", f"{bmi:.1f}")
+    
+    # 血糖数据
+    if cgm_row is not None:
+        st.markdown('<div class="section-header">📊 血糖数据</div>', unsafe_allow_html=True)
+        col1, col2, col3, col4 = st.columns(4)
+        with col1:
+            st.metric("TIR", f"{cgm_row['cgm_TIR']:.1f}%")
+        with col2:
+            st.metric("平均血糖", f"{cgm_row['cgm_mean']:.1f} mg/dL")
+        with col3:
+            st.metric("低血糖时间", f"{cgm_row['cgm_hypo_time']:.1f}%")
+        with col4:
+            st.metric("血糖波动", f"{cgm_row['cgm_std']:.1f}")
+    
+    # 运动处方
+    st.markdown('<div class="section-header">🏃 运动处方</div>', unsafe_allow_html=True)
+    with st.expander("📋 查看详细运动处方（含每项运动的好处）", expanded=True):
+        st.write(f"**运动类型:** {', '.join(exercise_prescription['type'])}")
+        st.write(f"**频率:** {exercise_prescription['frequency']}")
+        st.write(f"**时长:** {exercise_prescription['duration']}")
+        st.write(f"**强度:** {exercise_prescription['intensity']}")
+        
+        st.write("**热身活动:**")
+        for item in exercise_prescription['warmup']:
+            st.write(f"• {item['name']} ({item['duration']}) - {item['benefit']}")
+        
+        st.write("**主要训练（含每项运动的好处）:**")
+        for item in exercise_prescription['main_exercises']:
+            st.success(f"🏋️ {item['name']}: {item['sets']}")
+            st.write(f"   ✓ {item['benefit']}")
+        
+        st.write("**放松活动:**")
+        for item in exercise_prescription['cooldown']:
+            st.write(f"• {item['name']} ({item['duration']}) - {item['benefit']}")
+        
+        st.write("**⚠️ 注意事项:**")
+        for item in exercise_prescription['precautions']:
+            st.warning(item)
+        
+        st.write("**📅 每周训练计划:**")
+        for item in exercise_prescription['weekly_schedule']:
+            st.write(f"• {item}")
+    
+    # 营养处方
+    st.markdown('<div class="section-header">🍽️ 营养处方</div>', unsafe_allow_html=True)
+    with st.expander("📋 查看详细营养处方（含早中晚吃什么、吃多少）", expanded=True):
+        st.write(f"**每日推荐热量:** {nutrition_prescription['daily_calories']} kcal")
+        st.write(f"**基础代谢率:** {nutrition_prescription['bmr']} kcal")
+        st.write(f"**每日总消耗:** {nutrition_prescription['tdee']} kcal")
+        
+        st.write("**宏量营养素:**")
+        st.write(f"• 碳水化合物: {nutrition_prescription['carbs']['grams']}g ({nutrition_prescription['carbs']['percentage']}%)")
+        st.write(f"• 蛋白质: {nutrition_prescription['protein']['grams']}g ({nutrition_prescription['protein']['percentage']}%)")
+        st.write(f"• 脂肪: {nutrition_prescription['fat']['grams']}g ({nutrition_prescription['fat']['percentage']}%)")
+        
+        st.write("**🍴 详细餐食计划:**")
+        for meal_name, meal_info in nutrition_prescription['meal_schedule'].items():
+            if meal_info.get('calories', 0) > 0:
+                st.write(f"**{meal_name}** (约{meal_info['calories']}kcal)")
+            else:
+                st.write(f"**{meal_name}**")
+            st.write(f"碳水: {meal_info['carbs']} | 蛋白质: {meal_info['protein']} | 脂肪: {meal_info['fat']}")
+            
+            if meal_info.get('options') and len(meal_info['options']) > 0:
+                st.write("**食物选择:**")
+                for opt in meal_info['options']:
+                    st.write(f"  • {opt['food']} {opt['amount']} ({opt['calories']}kcal) - {opt['note']}")
+            
+            if meal_info.get('sample_meals'):
+                st.write("**示例搭配:**")
+                for sample in meal_info['sample_meals']:
+                    st.write(f"  • {sample}")
+            st.write("---")
+        
+        st.info(f"**特别提示:** {nutrition_prescription['special_note']}")
+        st.info(f"**重点营养:** {nutrition_prescription['food_emphasis']}")
+    
+    # 产品推荐
+    st.markdown('<div class="section-header">🛒 产品推荐</div>', unsafe_allow_html=True)
+    with st.expander("📋 查看推荐产品", expanded=True):
+        cols = st.columns(2)
+        for i, product in enumerate(products):
+            with cols[i % 2]:
+                st.markdown(f"""
+                <div class="product-card">
+                    <h4>{product['priority']} {product['name']}</h4>
+                    <p>{product['description']}</p>
+                    <p><strong>使用建议:</strong> {product['usage']}</p>
+                </div>
+                """, unsafe_allow_html=True)
+    
+    # ==================== 🚀 新增：显示预测结果 ====================
+    if st.session_state.get('prediction_result'):
+        pred = st.session_state.prediction_result
+        st.markdown('<div class="section-header">📈 3个月血糖预测</div>', unsafe_allow_html=True)
+        
+        # 风险等级颜色
+        risk_colors = {
+            'low': '🟢 低风险',
+            'medium': '🟡 中等风险',
+            'high': '🔴 高风险'
+        }
+        
+        col1, col2, col3, col4 = st.columns(4)
+        with col1:
+            st.metric("预测平均血糖", f"{pred['summary']['mean']:.1f} mg/dL")
+        with col2:
+            st.metric("风险等级", risk_colors.get(pred['risk_level'], pred['risk_level']))
+        with col3:
+            st.metric("趋势", pred['summary']['trend'])
+        with col4:
+            st.metric("血糖范围", f"{pred['summary']['min']:.0f} - {pred['summary']['max']:.0f}")
+        
+        # 预警信息
+        if pred['summary']['days_above_180'] > 10:
+            st.warning(f"⚠️ 未来3个月预计有 {pred['summary']['days_above_180']} 天血糖高于180 mg/dL，建议加强管理")
+        if pred['summary']['days_below_70'] > 5:
+            st.warning(f"⚠️ 未来3个月预计有 {pred['summary']['days_below_70']} 天血糖低于70 mg/dL，注意低血糖风险")
+        
+        # 显示预测图表
+        try:
+            import plotly.graph_objects as go
+            fig = go.Figure()
+            
+            # 预测值
+            fig.add_trace(go.Scatter(
+                y=pred['prediction'],
+                mode='lines',
+                name='预测血糖',
+                line=dict(color='#1f77b4', width=2)
+            ))
+            
+            # 置信区间（填充）
+            fig.add_trace(go.Scatter(
+                y=pred['upper_bound'],
+                mode='lines',
+                name='上限 (95%)',
+                line=dict(color='rgba(31, 119, 180, 0.2)', width=0),
+                showlegend=False
+            ))
+            fig.add_trace(go.Scatter(
+                y=pred['lower_bound'],
+                mode='lines',
+                name='下限 (95%)',
+                line=dict(color='rgba(31, 119, 180, 0.2)', width=0),
+                fill='tonexty',
+                fillcolor='rgba(31, 119, 180, 0.15)'
+            ))
+            
+            # 添加安全范围参考线
+            fig.add_hline(y=180, line_dash="dash", line_color="red", annotation_text="高血糖阈值 (180)")
+            fig.add_hline(y=70, line_dash="dash", line_color="orange", annotation_text="低血糖阈值 (70)")
+            
+            fig.update_layout(
+                title='未来90天血糖预测趋势',
+                xaxis_title='天数',
+                yaxis_title='血糖 (mg/dL)',
+                height=400,
+                hovermode='x'
+            )
+            st.plotly_chart(fig, use_container_width=True)
+        except Exception as e:
+            st.warning(f"图表生成失败: {str(e)}")
+    # ==================== 预测结果展示结束 ====================
+    
+    # PDF导出
+    st.markdown("---")
+    if st.button("📥 导出PDF报告", type="primary"):
+        with st.spinner("生成PDF中..."):
+            try:
+                pdf_buffer = create_detailed_pdf(user_data, cgm_row, exercise_prescription, nutrition_prescription, products)
+                st.download_button(
+                    label="📄 下载PDF报告",
+                    data=pdf_buffer,
+                    file_name=f"PERSEUS_{user_data.get('name', 'user')}_{datetime.now().strftime('%Y%m%d_%H%M%S')}.pdf",
+                    mime="application/pdf",
+                    key="pdf_download"
+                )
+                st.success("✅ PDF生成成功！点击上方按钮下载")
+            except Exception as e:
+                st.error(f"❌ PDF生成失败: {str(e)}")
+
+else:
+    st.info("👆 请填写上方信息并点击「生成个性化报告」")
+
+st.markdown("---")
+st.markdown("*🏥 PERSEUS系统 v2.0 | 个性化健康管理*")
