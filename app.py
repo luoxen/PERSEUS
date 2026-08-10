@@ -45,23 +45,25 @@ if 'report_generated' not in st.session_state:
 if 'prediction_result' not in st.session_state:
     st.session_state.prediction_result = None
 
-# 注册中文字体
+
+# ============ 注册中文字体（使用ReportLab内置CID字体） ============
 def register_chinese_fonts():
-    font_paths = [
-        '/System/Library/Fonts/PingFang.ttc',
-        '/System/Library/Fonts/STHeiti Light.ttc',
-        '/System/Library/Fonts/Hiragino Sans GB.ttc',
-    ]
-    for font_path in font_paths:
-        if os.path.exists(font_path):
-            try:
-                pdfmetrics.registerFont(TTFont('ChineseFont', font_path))
-                return 'ChineseFont'
-            except:
-                continue
-    return 'Helvetica'
+    """
+    注册中文字体
+    使用 ReportLab 内置的 CID 中文字体 (STSong-Light)
+    该字体无需系统字体文件支持，跨平台兼容
+    """
+    try:
+        from reportlab.pdfbase.cidfonts import UnicodeCIDFont
+        # 注册 CID 字体，支持中文
+        pdfmetrics.registerFont(UnicodeCIDFont('STSong-Light'))
+        return 'STSong-Light'
+    except Exception as e:
+        # 如果注册失败，回退到默认字体
+        return 'Helvetica'
 
 CHINESE_FONT = register_chinese_fonts()
+
 
 # ============ 运动处方生成（含每个运动的好处）============
 def generate_exercise_prescription(user_data, cgm_row=None):
@@ -234,6 +236,7 @@ def generate_exercise_prescription(user_data, cgm_row=None):
         ]
     
     return prescription
+
 
 # ============ 营养处方生成（含详细食品推荐）============
 def generate_nutrition_prescription(user_data, cgm_row=None):
@@ -426,6 +429,7 @@ def generate_nutrition_prescription(user_data, cgm_row=None):
         'food_emphasis': food_emphasis
     }
 
+
 # ============ 产品推荐 ============
 def generate_product_recommendations(user_data, cgm_row=None):
     """生成产品推荐"""
@@ -454,33 +458,45 @@ def generate_product_recommendations(user_data, cgm_row=None):
     
     return products
 
-# ============ PDF生成 ============
+
+# ============ PDF生成（支持中文） ============
 def create_detailed_pdf(user_data, cgm_row, exercise_prescription, nutrition_prescription, products):
-    """生成详细PDF报告"""
+    """生成详细PDF报告（支持中文，无需系统字体）"""
     pdf_buffer = io.BytesIO()
     doc = SimpleDocTemplate(pdf_buffer, pagesize=A4,
                            rightMargin=1.5*cm, leftMargin=1.5*cm,
                            topMargin=1.5*cm, bottomMargin=1.5*cm)
     
+    # ========== 在函数内部重新注册中文字体 ==========
+    # 使用 ReportLab 内置的 CID 中文字体，无需系统字体文件
+    try:
+        from reportlab.pdfbase.cidfonts import UnicodeCIDFont
+        pdfmetrics.registerFont(UnicodeCIDFont('STSong-Light'))
+        chinese_font = 'STSong-Light'
+    except Exception as e:
+        # 如果注册失败，回退到默认字体
+        chinese_font = 'Helvetica'
+    
     styles = getSampleStyleSheet()
     
+    # 定义使用中文字体的样式
     title_style = ParagraphStyle('CustomTitle', parent=styles['Heading1'],
-                                 fontName=CHINESE_FONT, fontSize=22,
+                                 fontName=chinese_font, fontSize=22,
                                  textColor=colors.HexColor('#1f77b4'),
                                  alignment=TA_CENTER, spaceAfter=20)
     
     heading_style = ParagraphStyle('CustomHeading', parent=styles['Heading2'],
-                                   fontName=CHINESE_FONT, fontSize=16,
+                                   fontName=chinese_font, fontSize=16,
                                    textColor=colors.HexColor('#2c3e50'),
                                    spaceAfter=10, spaceBefore=16)
     
     subheading_style = ParagraphStyle('CustomSubHeading', parent=styles['Heading3'],
-                                      fontName=CHINESE_FONT, fontSize=13,
+                                      fontName=chinese_font, fontSize=13,
                                       textColor=colors.HexColor('#34495e'),
                                       spaceAfter=8, spaceBefore=12)
     
     body_style = ParagraphStyle('CustomBody', parent=styles['Normal'],
-                                fontName=CHINESE_FONT, fontSize=10,
+                                fontName=chinese_font, fontSize=10,
                                 spaceAfter=4, leading=14)
     
     story = []
@@ -524,7 +540,7 @@ def create_detailed_pdf(user_data, cgm_row, exercise_prescription, nutrition_pre
         ]
         cgm_table = Table(cgm_data, colWidths=[3*cm, 3*cm, 3.5*cm])
         cgm_table.setStyle(TableStyle([
-            ('FONT', (0, 0), (-1, -1), CHINESE_FONT),
+            ('FONT', (0, 0), (-1, -1), chinese_font),
             ('BACKGROUND', (0, 0), (-1, 0), colors.HexColor('#1f77b4')),
             ('TEXTCOLOR', (0, 0), (-1, 0), colors.whitesmoke),
             ('ALIGN', (0, 0), (-1, -1), 'CENTER'),
@@ -618,6 +634,7 @@ def create_detailed_pdf(user_data, cgm_row, exercise_prescription, nutrition_pre
     pdf_buffer.seek(0)
     return pdf_buffer
 
+
 # ============= 主界面 =============
 
 st.markdown('<h1 class="main-header">🏥 PERSEUS 个性化健康管理系统</h1>', unsafe_allow_html=True)
@@ -689,7 +706,7 @@ with col_right:
         else:
             st.info("📋 未加载CGM数据，将基于您的个人信息生成报告")
         
-        # ==================== 🚀 新增：3个月血糖预测 ====================
+        # ==================== 🚀 3个月血糖预测 ====================
         # 如果上传了CGM文件且数据量足够，自动触发预测
         if uploaded_file is not None:
             try:
@@ -722,6 +739,7 @@ with col_right:
         st.session_state.report_generated = True
         st.session_state.cgm_row = cgm_row
         st.rerun()
+
 
 # ==================== 🏃 体质测定模块（全年龄段） ====================
 st.markdown("---")
@@ -848,6 +866,7 @@ with st.expander("📋 填写体质测试数据，评估您的体质等级（可
             else:
                 st.warning("⚠️ 数据不足，请至少填写身高和体重")
 
+
 # ==================== 显示健康报告 ====================
 if st.session_state.get('report_generated', False):
     user_data = st.session_state.user_data
@@ -966,7 +985,7 @@ if st.session_state.get('report_generated', False):
                 </div>
                 """, unsafe_allow_html=True)
     
-    # ==================== 🚀 新增：显示预测结果 ====================
+    # ==================== 🚀 显示预测结果 ====================
     if st.session_state.get('prediction_result'):
         pred = st.session_state.prediction_result
         st.markdown('<div class="section-header">📈 3个月血糖预测</div>', unsafe_allow_html=True)
